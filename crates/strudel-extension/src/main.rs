@@ -537,11 +537,7 @@ fn recording_extension(headers: &HeaderMap, body: &[u8]) -> Option<&'static str>
     if is_generic_media_type(&media_type) {
         return Some(extension);
     }
-    match container_from_media_type(&media_type) {
-        Some(named) if named == extension => Some(extension),
-        Some(_) => None,
-        None => None,
-    }
+    container_from_media_type(&media_type).filter(|named| *named == extension)
 }
 
 fn valid_take_id(take: &str) -> bool {
@@ -579,12 +575,6 @@ struct RecordingQuery {
     started: Option<String>,
 }
 
-enum RecordingPublish {
-    Created(PathBuf),
-    Existing(PathBuf),
-    Conflict,
-}
-
 /// Store one client-side microphone recording where patterns can load it.
 async fn record_microphone(
     State(state): State<Arc<AppState>>,
@@ -607,35 +597,22 @@ async fn record_microphone(
     let extension = recording_extension(&headers, &body).ok_or(StatusCode::BAD_REQUEST)?;
     let bytes = body.len();
     let directory = state.samples.join(RECORDINGS_DIR);
-    let file_name = format!("mic-{}-{}.{extension}", format_utc(started), &take[..8]);
-    let body_vec = body.to_vec();
-    let publish =
-        tokio::task::spawn_blocking(move || -> Result<RecordingPublish, anyhow::Error> {
-            Store::new(directory.clone())?;
-            let dest = directory.join(&file_name);
-            if publish_noclobber(&dest, &body_vec)? {
-                Ok(RecordingPublish::Created(dest))
-            } else {
-                let metadata = std::fs::metadata(&dest)?;
-                if metadata.len() == body_vec.len() as u64 {
-                    Ok(RecordingPublish::Existing(dest))
-                } else {
-                    Ok(RecordingPublish::Conflict)
-                }
-            }
+    let name = format!("mic-{}-{}.{extension}", format_utc(started), &take[..8]);
+    let path = directory.join(&name);
+    let dest = path.clone();
+    // A retry of a save whose response was lost finds its own file.
+    let saved =
+        tokio::task::spawn_blocking(move || -> anyhow::Result<bool> {
+            Store::new(directory)?;
+            Ok(publish_noclobber(&dest, &body)?
+                || std::fs::metadata(&dest)?.len() == body.len() as u64)
         })
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(internal)?;
-    let path = match publish {
-        RecordingPublish::Created(path) | RecordingPublish::Existing(path) => path,
-        RecordingPublish::Conflict => return Err(StatusCode::CONFLICT),
-    };
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .expect("a generated recording name is UTF-8")
-        .to_string();
+    if !saved {
+        return Err(StatusCode::CONFLICT);
+    }
     Ok(Json(json!({
         "path": path.display().to_string(),
         "url": format!("samples/{RECORDINGS_DIR}/{name}"),

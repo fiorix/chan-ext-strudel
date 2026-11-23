@@ -105,7 +105,8 @@ export function createRecording(host) {
         save.addEventListener("click", () => { upload(take.take_id).catch(() => {}); });
         actions.append(save);
       }
-      if (take.status !== "saved") {
+      // A save in flight cannot be recalled, so discard waits for its outcome.
+      if (take.status === "pending" || take.status === "failed") {
         const discard = document.createElement("button");
         discard.type = "button";
         discard.textContent = "discard";
@@ -138,6 +139,7 @@ export function createRecording(host) {
       if (!current) return;
       current.status = "saved";
       current.saved = saved;
+      current.audio = null;
       current.error = "";
       ack(takeId);
     } catch (error) {
@@ -150,7 +152,8 @@ export function createRecording(host) {
   }
 
   function discardTake(takeId) {
-    if (!takes.has(takeId)) return;
+    const take = takes.get(takeId);
+    if (!take || take.status === "uploading") return;
     takes.delete(takeId);
     ack(takeId);
     render();
@@ -180,7 +183,6 @@ export function createRecording(host) {
   });
   cancelButton?.addEventListener("click", cancel);
   close?.addEventListener("click", () => dialog?.close());
-  dialog?.addEventListener("cancel", () => {});
 
   render();
 

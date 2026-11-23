@@ -163,6 +163,22 @@ test("a redelivered take with no local request is offered for save and discard s
   assert.ok(sent.some((m) => m.action === "ack" && m.take_id === TAKE_B));
 });
 
+test("a save in flight offers no discard and a saved take drops its audio", async () => {
+  const pending = [];
+  const { ui, el, sent } = await load(async () => await new Promise((resolve) => pending.push(resolve)));
+  ui.handle(sources("available"));
+  ui.handle(event("req-a", "take", { take_id: TAKE_A, audio: new Blob(["a"], { type: "audio/webm" }), mime: "audio/webm", started_at: 1704164645000 }));
+  await settle();
+  assert.equal(ui.takes()[0].status, "uploading");
+  const row = el("recording-takes").children.find((r) => r.dataset.takeId === TAKE_A);
+  assert.equal(row.children.at(-1).children.some((b) => b.dataset.action === "discard"), false);
+  assert.equal(sent.some((m) => m.action === "ack"), false);
+  pending[0]({ ok: true, status: 200, json: async () => ({ path: "/a.webm", url: "samples/recordings/a.webm", bytes: 1 }) });
+  await settle();
+  assert.equal(ui.takes()[0].status, "saved");
+  assert.equal(ui.takes()[0].audio, null);
+});
+
 test("status counts only pending and failed takes as waiting", async () => {
   const TAKE_C = "cccccccccccccccccccccccccccccccc";
   const { ui, el } = await load(async (url) => url.includes(TAKE_C) ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ path: "/tmp/mic.webm", url: "samples/recordings/mic.webm", bytes: 5 }) });

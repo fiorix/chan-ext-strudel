@@ -14,7 +14,7 @@ chan-ext-strudel/
   source/npm/<package>-<version>.tgz
 ```
 
-`strudel.toml` here is a template. Its `command` is a placeholder, because Chan spawns an extension with the extensions directory as its working directory and therefore needs an absolute path. The installer is what writes the real declaration, with the path it just installed to, in the target platform's own syntax.
+`strudel.toml` here is a template. Its `command` is a placeholder, because Chan spawns an extension with the extensions directory as its working directory and therefore needs an absolute path. The installer is what writes the real declaration, with the path it just installed to, in the target platform's own syntax, and with the `microphone` capability only for a Chan that accepts it.
 
 The binary embeds the pinned `@strudel/repl` bundle and the `@strudel/reference` data and refuses to print its Chan handshake unless both match the lock. `licenses/` carries this repository's AGPL-3.0 license, Strudel's, and the Apache-2.0 license of the Chan extension scaffolding copied from the other published extensions. `source/` is the corresponding source: the pinned Strudel npm tarballs named in `runtime/strudel.lock.json`, this repository at the released commit, and `SOURCES.md` listing each tarball with its integrity digest and the Strudel monorepo tag they come from.
 

@@ -37,7 +37,11 @@ printf '%s\n' \
 printf '%s\n' \
     '#!/usr/bin/env bash' \
     'printf "%s\n" "C:\\chan-ext-strudel\\strudel-extension.exe"' >"$fake_bin/cygpath"
-chmod 0755 "$fake_bin/uname" "$fake_bin/cygpath"
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    '[[ -n "${CHAN_EXT_STRUDEL_TEST_CHAN:-}" ]] || exit 127' \
+    'printf "chan %s (build test)\n" "$CHAN_EXT_STRUDEL_TEST_CHAN"' >"$fake_bin/chan"
+chmod 0755 "$fake_bin/uname" "$fake_bin/cygpath" "$fake_bin/chan"
 
 run_install() {
     local label=$1
@@ -48,6 +52,7 @@ run_install() {
     local chan_home="$temporary_dir/$label/.chan"
 
     PATH="$fake_bin:$PATH" \
+        CHAN_EXT_STRUDEL_TEST_CHAN=0.134.0 \
         CHAN_EXT_STRUDEL_TEST_SYSTEM="$system" \
         CHAN_EXT_STRUDEL_TEST_MACHINE="$machine" \
         CHAN_EXT_STRUDEL_RELEASE_BASE_URL="file://$release_dir" \
@@ -80,6 +85,43 @@ grep -Fq \
 grep -Fq \
     'command = "C:\\chan-ext-strudel\\strudel-extension.exe"' \
     "$temporary_dir/windows-x86_64/.chan/extensions/strudel.toml"
+
+# The microphone is declared only to a Chan that accepts it.
+declared_with() {
+    local label=$1 chan_version=$2 setting=$3
+    PATH="$fake_bin:$PATH" \
+        CHAN_EXT_STRUDEL_TEST_CHAN="$chan_version" \
+        CHAN_EXT_STRUDEL_MICROPHONE="$setting" \
+        CHAN_EXT_STRUDEL_TEST_SYSTEM=Linux \
+        CHAN_EXT_STRUDEL_TEST_MACHINE=x86_64 \
+        CHAN_EXT_STRUDEL_RELEASE_BASE_URL="file://$release_dir" \
+        CHAN_EXT_STRUDEL_INSTALL_ROOT="$temporary_dir/caps-$label/root" \
+        CHAN_HOME="$temporary_dir/caps-$label/chan" \
+        "$repo_root/install.sh" >"$temporary_dir/caps-$label.out"
+    grep '^capabilities' "$temporary_dir/caps-$label/chan/extensions/strudel.toml"
+}
+with_microphone='capabilities = ["presentation", "microphone"]'
+without_microphone='capabilities = ["presentation"]'
+[[ $(declared_with released 0.134.0 auto) == "$with_microphone" ]]
+[[ $(declared_with candidate 0.134.0-rc0 auto) == "$with_microphone" ]]
+[[ $(declared_with newer-minor 0.140.2 auto) == "$with_microphone" ]]
+[[ $(declared_with major 1.0.0 auto) == "$with_microphone" ]]
+[[ $(declared_with older 0.133.9 auto) == "$without_microphone" ]]
+grep -Fq 'Microphone recording is off' "$temporary_dir/caps-older.out"
+[[ $(declared_with no-chan "" auto) == "$without_microphone" ]]
+[[ $(declared_with forced-on 0.133.0 1) == "$with_microphone" ]]
+[[ $(declared_with forced-off 0.134.0 0) == "$without_microphone" ]]
+if declared_with invalid 0.134.0 maybe 2>"$temporary_dir/caps-invalid.err"; then
+    printf 'an invalid microphone setting was accepted\n' >&2
+    exit 1
+fi
+grep -Fq 'CHAN_EXT_STRUDEL_MICROPHONE must be' "$temporary_dir/caps-invalid.err"
+
+# The two installers answer the question with the same code.
+capability_function() {
+    sed -n '/^declared_capabilities()/,/^}/p' "$1"
+}
+[[ $(capability_function "$repo_root/install.sh") == "$(capability_function "$repo_root/scripts/install-chan-extension.sh")" ]]
 
 # An unsupported platform is refused rather than guessed at.
 if PATH="$fake_bin:$PATH" \

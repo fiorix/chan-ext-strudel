@@ -30,6 +30,8 @@ Environment:
   CHAN_EXT_STRUDEL_INSTALL_ROOT      Installation root
   CHAN_HOME                          Chan home directory
   CHAN_EXT_STRUDEL_RELEASE_BASE_URL  Override the release download base URL
+  CHAN_EXT_STRUDEL_MICROPHONE        1 to declare the microphone, 0 to omit it,
+                                     or auto to read `chan --version` (default)
 EOF
 }
 
@@ -42,6 +44,30 @@ log() {
 die() {
     printf 'chan-ext-strudel-install: %s\n' "$*" >&2
     exit 1
+}
+
+# The capabilities to declare. Chan rejects a whole declaration that names a
+# capability it does not know, and it first knows microphone in 0.134.0.
+declared_capabilities() {
+    local version major minor
+    case ${CHAN_EXT_STRUDEL_MICROPHONE:-auto} in
+        1) printf '"presentation", "microphone"'; return ;;
+        0) printf '"presentation"'; return ;;
+        auto) ;;
+        *) printf 'CHAN_EXT_STRUDEL_MICROPHONE must be 0, 1, or auto\n' >&2; return 1 ;;
+    esac
+    version=$(chan --version 2>/dev/null) || version=""
+    version=${version#chan }
+    version=${version%% *}
+    version=${version%%-*}
+    if [[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+        major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]}
+        if ((10#$major > 0 || 10#$minor >= 134)); then
+            printf '"presentation", "microphone"'
+            return
+        fi
+    fi
+    printf '"presentation"'
 }
 
 cleanup() {
@@ -278,12 +304,13 @@ if ((windows)); then
 fi
 toml_command=${command_path//\\/\\\\}
 toml_command=${toml_command//\"/\\\"}
+capabilities=$(declared_capabilities) || exit 1
 config_tmp=$(mktemp "$config_dir/.strudel.toml.XXXXXX")
 {
     printf 'name = "Strudel"\n'
     printf 'command = "%s"\n' "$toml_command"
     printf 'args = []\n'
-    printf 'capabilities = ["presentation", "microphone"]\n'
+    printf 'capabilities = [%s]\n' "$capabilities"
 } >"$config_tmp"
 chmod 0644 "$config_tmp"
 mv -f -- "$config_tmp" "$config_path"
@@ -291,4 +318,7 @@ config_tmp=""
 
 printf 'Installed Strudel at %s\n' "$install_root"
 printf 'Wrote the Chan declaration at %s\n' "$config_path"
+if [[ $capabilities != *microphone* ]]; then
+    printf 'Microphone recording is off: it needs Chan 0.134.0 or newer. Upgrade Chan and run this installer again.\n'
+fi
 printf 'Restart Chan to discover the extension.\n'

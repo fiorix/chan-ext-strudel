@@ -608,9 +608,7 @@ function runCommand(message) {
 for (const type of ["keyup", "input", "paste", "cut"]) {
   document.addEventListener(type, scheduleSave);
 }
-window.addEventListener("pagehide", () => {
-  flush();
-});
+window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) flush();
 });
